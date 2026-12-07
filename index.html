@@ -809,7 +809,7 @@ html,body{background:var(--black);color:var(--white);font-family:'DM Sans',sans-
 // ============================================================
 // APP VERSION — update this on every release
 // ============================================================
-const APP_VERSION = 'v12.8.1';
+const APP_VERSION = 'v12.9';
 // v12.8.1: if a home-screen / cached copy is older than what Vercel is serving, reload once
 (async function checkForNewerBuild() {
   try {
@@ -5671,6 +5671,14 @@ function renderRestDay(dayKey) {
     // FEAT-4: Show activity selector for sprint days
     if (!selectedActivity || selectedActivity === 'sprint') {
       renderSprintDay(dayKey, content);
+      // Not just sprint: let Wed/Sat swap to yoga / class / other activity (selectActivity re-renders)
+      const pillBase = "padding:6px 12px;border-radius:6px;border:1px solid var(--border2);background:var(--card2);color:var(--white);cursor:pointer;font-family:'DM Sans',sans-serif;font-size:10px;font-weight:700;letter-spacing:0.5px;";
+      const pills = Object.values(ALTERNATIVE_ACTIVITIES).map(a => {
+        const active = a.id === 'sprint' ? 'background:var(--accent);color:var(--black);border-color:var(--accent);' : '';
+        return `<button class="pill" onclick="selectActivity('${a.id}')" style="${pillBase}${active}">${a.emoji} ${a.id.toUpperCase()}</button>`;
+      }).join('');
+      document.getElementById('mainScroll').insertAdjacentHTML('afterbegin',
+        `<div style="padding:8px 13px 0"><div class="type-selector-label" style="text-align:center;margin-bottom:6px">Swap today's activity:</div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center">${pills}</div></div>`);
     } else {
       renderAlternativeActivity(selectedActivity);
     }
