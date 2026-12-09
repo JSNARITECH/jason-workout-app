@@ -1,5 +1,12 @@
 # Workout App Changelog
 
+## v12.8.5 — 2026-12-09
+### Added — FEAT-32: cloud autosave
+- **Sessions now sync to Supabase on their own.** A few seconds after any change (set done, weight, note, watch HR, first sprint round, sprint finished) the session is pushed to the `workouts` table — forgetting to tap SAVE no longer leaves the cloud row missing. A small ☁ pill shows Syncing / Saved / "Not synced — tap to retry"; failed syncs retry on reconnect and when you come back to the app, and leaving the app flushes any pending change.
+- **A Galaxy Watch screenshot scanned after SAVE now lands on the same row.** SAVE and the autosave both go through the new `workout-save` edge function, a true upsert on (workout_date, workout_type). The old direct insert used `ignore-duplicates`, so anything after the first save was silently dropped.
+- Merge rules: a save that has no heart-rate yet never blanks one saved earlier; empty exercise lists never overwrite a saved one.
+- Autosave only follows **today's** session (browsing another day's pill never writes today's row). PR updates and the local history entry still happen only on SAVE.
+
 ## v12.8.4 — 2026-12-08
 ### Added
 - **Sunday home leg day (after 40)** — on Sunday with Home Gym selected: Zercher Squat 4×4, Deficit Step-Up, Cossack Squat to Box, 45° Back Extension, Seated Leg Curl, Leg Press Calf Press, Hip Abduction finisher, Hanging Leg Raise. Tuesday and Lifetime leg days are unchanged.
