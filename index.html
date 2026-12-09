@@ -243,6 +243,12 @@ html,body{background:var(--black);color:var(--white);font-family:'DM Sans',sans-
 .save-btn.saved-state{background:var(--green);}
 #sprintSaveBtn{font-weight:900;border:2px solid var(--accent);box-shadow:0 0 12px rgba(232,255,71,0.3);}
 #sprintSaveBtn:hover{opacity:0.9;box-shadow:0 0 18px rgba(232,255,71,0.5);}
+/* FEAT-32 cloud autosave status pill */
+.cloud-pill{position:fixed;left:12px;bottom:66px;z-index:90;font-size:10px;font-weight:700;letter-spacing:.5px;padding:5px 10px;border-radius:14px;background:var(--card2);border:1px solid var(--border2);color:var(--dim2);opacity:0;transform:translateY(6px);transition:opacity .25s,transform .25s;pointer-events:none;max-width:70vw;}
+.cloud-pill.visible{opacity:1;transform:none;}
+.cloud-pill.ok{color:var(--green);border-color:rgba(77,255,170,.35);}
+.cloud-pill.syncing{color:var(--accent);}
+.cloud-pill.error{color:var(--orange);border-color:rgba(255,154,77,.45);pointer-events:auto;cursor:pointer;}
 .reset-btn{display:block;width:100%;padding:9px;margin-top:9px;border-radius:9px;border:1px solid var(--border2);background:none;color:var(--dim2);font-family:'DM Sans',sans-serif;font-size:11px;font-weight:500;cursor:pointer;}
 
 /* REST DAY */
@@ -809,7 +815,7 @@ html,body{background:var(--black);color:var(--white);font-family:'DM Sans',sans-
 // ============================================================
 // APP VERSION — update this on every release
 // ============================================================
-const APP_VERSION = 'v12.8.4';
+const APP_VERSION = 'v12.8.5';
 // v12.8.1: if a home-screen / cached copy is older than what Vercel is serving, reload once
 (async function checkForNewerBuild() {
   try {
@@ -3349,6 +3355,7 @@ function renderWorkoutBody() {
 
   // Notes + Save
   const savedNotes = (sessionState['__notes__'] || {}).notes || '';
+  setCloudCtx({ kind: 'workout', type: effectiveType, dayKey: day.key }); // FEAT-32
 
   html += `<div class="notes-section">
     <div class="notes-label">Session Notes</div>
@@ -4409,7 +4416,9 @@ function updateDayProgress(allExIds) {
 // ============================================================
 // SAVE WORKOUT
 // ============================================================
-async function saveWorkout(type, dayKey) {
+// Which workout definition a Save button refers to. Shared by saveWorkout and the cloud autosave
+// (FEAT-32) so both see exactly the same exercise list.
+function resolveWorkoutForSave(type, dayKey) {
   // Recovery mode uses RECOVERY_WORKOUTS instead of WORKOUTS
   let workout = null;
 
@@ -4436,6 +4445,11 @@ async function saveWorkout(type, dayKey) {
   } else {
     workout = presetFor(type);
   }
+  return workout;
+}
+
+async function saveWorkout(type, dayKey) {
+  const workout = resolveWorkoutForSave(type, dayKey);
 
   if (!workout) return;
 
@@ -4498,44 +4512,20 @@ async function saveWorkout(type, dayKey) {
     saved = true;
   } catch(e) { /* silent — not in Claude context */ }
 
-  // Also save to Supabase for cloud persistence and PR sync
-  try {
-    // workouts.workout_type CHECK allows upper/push/pull/legs/arms/flex/sprint/recovery — the
-    // app's internal 'rest' type (activities, vacation) maps to 'flex' so the row isn't rejected
-    const supabasePayload = {
-      workout_date: getDateStr(),
-      workout_type: type === 'rest' ? 'flex' : type,
-      location: sessionLocation === 'HG' ? 'Home Gym' : 'Lifetime Fitness',
-      exercises: exercises,
-      duration_minutes: sessionStart ? Math.floor((Date.now() - sessionStart) / 60000) : null,
-      avg_heart_rate: watch.avgHr || null,
-      max_heart_rate: watch.maxHr || null,
-      calories_burned: watch.calories || null,
-      session_notes: entry.notes || null
-    };
-
-    const supRes = await fetch(
-      `${SUPABASE_URL}/rest/v1/workouts`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          apikey: SUPABASE_ANON,
-          Authorization: `Bearer ${SUPABASE_ANON}`,
-          Prefer: 'resolution=ignore-duplicates'
-        },
-        body: JSON.stringify(supabasePayload)
-      }
-    );
-    if (!supRes.ok) console.warn('Supabase save rejected:', await supRes.text());
-  } catch(e) { console.warn('Supabase save attempted (non-fatal):', e); }
+  // Also save to Supabase for cloud persistence and PR sync. FEAT-32: this is an upsert through
+  // workout-save, so the final save updates the row the autosave already created (the old direct
+  // insert used ignore-duplicates and silently dropped it). The 'rest' → 'flex' type mapping for
+  // the workouts CHECK constraint now lives in buildCloudPayload.
+  setCloudCtx({ kind: 'workout', type, dayKey });
+  const cloudOk = await cloudSyncNow({ force: true });
+  const cloudWord = cloudOk ? 'saved to cloud' : 'saved on this phone · cloud will retry';
 
   if (saved) {
     if (newPRs.length > 0) {
       showPRFlash();
-      showToast(`🏆 ${newPRs.length} NEW PR${newPRs.length>1?'s':''}! Saved to cloud`);
+      showToast(`🏆 ${newPRs.length} NEW PR${newPRs.length>1?'s':''}! ${cloudWord}`);
     } else {
-      showToast(`✅ ${entry.title} saved to cloud · ${getDateStr()}`);
+      showToast(`✅ ${entry.title} ${cloudWord} · ${getDateStr()}`);
     }
     const btn = document.getElementById('saveBtn');
     if (btn) { btn.textContent = '✓ SAVED'; btn.style.background = '#2a3d00'; btn.style.color = 'var(--accent)'; }
@@ -4588,37 +4578,16 @@ async function saveSprintWorkout(dayKey) {
     saved = true;
   } catch(e) {}
 
-  // Save to Supabase workouts table with watch data
-  try {
-    const supabasePayload = {
-      workout_date: getDateStr(),
-      workout_type: 'sprint',
-      location: sessionLocation === 'HG' ? 'Home Gym' : 'Lifetime Fitness',
-      exercises: [],  // Sprint doesn't track individual exercises like regular workouts
-      duration_minutes: sessionStart ? Math.floor((Date.now() - sessionStart) / 60000) : null,
-      avg_heart_rate: avgHrVal,
-      max_heart_rate: maxHrVal,
-      session_notes: `Sprint session · ${sprintState.totalRounds} rounds with Galaxy Watch data`
-    };
-
-    const supRes = await fetch(
-      `${SUPABASE_URL}/rest/v1/workouts`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          apikey: SUPABASE_ANON,
-          Authorization: `Bearer ${SUPABASE_ANON}`,
-          Prefer: 'resolution=ignore-duplicates'
-        },
-        body: JSON.stringify(supabasePayload)
-      }
-    );
-    if (supRes.ok) saved = true;
-  } catch(e) { console.warn('Supabase save failed:', e); }
+  // Save to Supabase workouts table with watch data. FEAT-32: upsert via workout-save, so heart-rate
+  // typed (or scanned from a screenshot) after an earlier autosave updates the same row.
+  setCloudCtx({ kind: 'sprint', dayKey });
+  const cloudOk = await cloudSyncNow({ force: true });
+  if (cloudOk) saved = true;
 
   if (saved) {
-    showToast(`⚡ Sprint session saved · ${getDateStr()} · Watch data persisted`);
+    showToast(cloudOk
+      ? `⚡ Sprint session saved · ${getDateStr()} · Watch data persisted`
+      : `⚡ Sprint saved on this phone · cloud will retry`);
     const btn = document.getElementById('sprintSaveBtn');
     if (btn) { btn.textContent = '✓ SAVED'; btn.style.background = '#2a3d00'; btn.style.color = 'var(--accent)'; }
     invalidateHistoryCache();
@@ -4627,6 +4596,167 @@ async function saveSprintWorkout(dayKey) {
   } else {
     alert('Save failed — storage unavailable.');
   }
+}
+
+// ============================================================
+// CLOUD AUTOSAVE (FEAT-32)
+// ============================================================
+// The session already survives on the phone (saveSession → localStorage). This also pushes it to
+// Supabase a few seconds after every change, so forgetting to tap SAVE no longer leaves the cloud
+// row missing, and a Galaxy Watch screenshot scanned after SAVE lands on the same row. SAVE still
+// exists: it forces a sync and does the PR bookkeeping. Writes go through the workout-save edge
+// function (a real upsert on workout_date + workout_type); see supabase/functions/workout-save.
+const CLOUD_SAVE_URL = `${SUPABASE_URL}/functions/v1/workout-save`;
+const CLOUD_SYNC_DEBOUNCE_MS = 3000;
+let cloudCtx = null;           // what the on-screen Save button saves: {kind:'workout',type,dayKey} | {kind:'sprint',dayKey}
+let cloudSyncTimer = null;
+let cloudSyncPending = false;  // last attempt failed (offline…) — retried on reconnect / return to the app
+let cloudSyncLastSig = '';     // signature of the last payload the server accepted (duration excluded)
+let cloudSyncChain = Promise.resolve(true); // syncs run one at a time, so a late SAVE never races an autosave
+
+// Each render that draws a Save button calls this, so autosave knows what the screen is saving.
+function setCloudCtx(ctx) { cloudCtx = ctx; }
+
+// Autosave only follows today's session — the Save buttons stamp getDateStr(), so browsing
+// another day's pill must never write today's row. A manual SAVE (force) keeps its old behaviour.
+function cloudSessionIsToday() {
+  const todayIdx = [6,0,1,2,3,4,5][new Date().getDay()];
+  return currentView === 'workout' && currentDayIdx === todayIdx;
+}
+
+// Pure: reads state, changes nothing (no PR updates, no history entry). Returns null when there is
+// nothing worth saving yet, so opening the app never creates an empty row.
+function buildCloudPayload(force) {
+  const ctx = cloudCtx;
+  if (!ctx) return null;
+  if (!force && !cloudSessionIsToday()) return null;
+
+  const watch = sessionState['__watch__'] || {};
+  const payload = {
+    workout_date: getDateStr(),
+    location: sessionLocation === 'HG' ? 'Home Gym' : 'Lifetime Fitness',
+    duration_minutes: sessionStart ? Math.floor((Date.now() - sessionStart) / 60000) : null
+  };
+
+  if (ctx.kind === 'sprint') {
+    const avg = parseInt(document.getElementById('spHrAvg')?.value || 0) || watch.avgHr || null;
+    const max = parseInt(document.getElementById('spHrMax')?.value || 0) || watch.maxHr || null;
+    const started = sprintState.phase !== 'idle' || sprintState.round > 0;
+    if (!force && !started && !avg && !max) return null;
+    const finished = sprintState.phase === 'done';
+    payload.workout_type = 'sprint';
+    payload.exercises = [];  // sprints don't track individual exercises
+    payload.avg_heart_rate = avg;
+    payload.max_heart_rate = max;
+    payload.calories_burned = watch.calories || null;
+    payload.session_notes = (finished || force)
+      ? `Sprint session · ${sprintState.totalRounds} rounds with Galaxy Watch data`
+      : `Sprint in progress · round ${Math.min(sprintState.round, sprintState.totalRounds)}/${sprintState.totalRounds}`;
+    return payload;
+  }
+
+  const workout = resolveWorkoutForSave(ctx.type, ctx.dayKey);
+  if (!workout) return null;
+  const sections = WORKOUTS[ctx.type] ? getSessionSections(ctx.type) : workout.sections;
+  const exercises = [];
+  let touched = false;
+  for (const section of sections) {
+    for (const ex of section.exercises) {
+      const state = sessionState[ex.id] || {};
+      const weights = state.weights || ex.sets.map(s => s.wt);
+      if (state.done || Object.values(state.setsDone || {}).some(Boolean)) touched = true;
+      exercises.push({
+        name: (getSwap(ex.id) || ex.name) + ' [' + sessionLocation + ']', muscle: ex.muscle,
+        done: state.done || false,
+        sets: ex.sets.map((s, i) => ({ weight: weights[i] || s.wt, reps: s.reps }))
+      });
+    }
+  }
+  if (!force && !touched) return null;
+
+  // workouts.workout_type CHECK allows upper/push/pull/legs/arms/flex/sprint/recovery — the app's
+  // internal 'rest' type (activities, vacation) maps to 'flex' so the row isn't rejected
+  payload.workout_type = ctx.type === 'rest' ? 'flex' : ctx.type;
+  payload.exercises = exercises;
+  payload.avg_heart_rate = watch.avgHr || null;
+  payload.max_heart_rate = watch.maxHr || null;
+  payload.calories_burned = watch.calories || null;
+  payload.session_notes = (sessionState['__notes__'] || {}).notes || null;
+  return payload;
+}
+
+async function cloudSyncOnce({ force = false, keepalive = false } = {}) {
+  let payload;
+  try { payload = buildCloudPayload(force); }
+  catch (e) { console.warn('Cloud payload failed:', e); return false; }
+  if (!payload) return false;
+
+  const { duration_minutes, ...stable } = payload;   // duration ticks every minute; don't re-send for that alone
+  const sig = JSON.stringify(stable);
+  if (!force && sig === cloudSyncLastSig) return true;
+
+  setCloudPill('syncing');
+  try {
+    const res = await fetch(CLOUD_SAVE_URL, {
+      method: 'POST',
+      keepalive,
+      headers: { 'Content-Type': 'application/json', apikey: SUPABASE_ANON, Authorization: `Bearer ${SUPABASE_ANON}` },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status + ' ' + (await res.text()).slice(0, 200));
+    cloudSyncLastSig = sig;
+    cloudSyncPending = false;
+    setCloudPill('ok');
+    return true;
+  } catch (e) {
+    cloudSyncPending = true;
+    setCloudPill('error');
+    console.warn('Cloud sync failed (will retry):', e);
+    return false;
+  }
+}
+
+function cloudSyncNow(opts) {
+  clearTimeout(cloudSyncTimer);
+  cloudSyncTimer = null;
+  const run = () => cloudSyncOnce(opts);
+  cloudSyncChain = cloudSyncChain.then(run, run);
+  return cloudSyncChain;
+}
+
+// Called after every session change (saveSession) — waits for a quiet moment, then syncs.
+function scheduleCloudSync() {
+  if (!cloudCtx) return;
+  clearTimeout(cloudSyncTimer);
+  cloudSyncTimer = setTimeout(() => { cloudSyncTimer = null; cloudSyncNow(); }, CLOUD_SYNC_DEBOUNCE_MS);
+}
+
+// Leaving the app (switching to the watch-screenshot app, locking the phone) must not strand a change
+function flushCloudSync() {
+  if (cloudSyncTimer || cloudSyncPending) cloudSyncNow({ keepalive: true });
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') flushCloudSync();
+  else if (cloudSyncPending) cloudSyncNow();
+});
+window.addEventListener('pagehide', flushCloudSync);
+window.addEventListener('online', () => { if (cloudSyncPending) cloudSyncNow(); });
+
+function setCloudPill(state) {
+  let el = document.getElementById('cloudPill');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'cloudPill';
+    el.onclick = () => { if (el.classList.contains('error')) cloudSyncNow(); };
+    document.body.appendChild(el);
+  }
+  const t = new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  el.className = 'cloud-pill visible ' + state;
+  el.textContent = state === 'syncing' ? '☁ Syncing…'
+    : state === 'ok' ? `☁ Saved to cloud · ${t}`
+    : '☁ Not synced — tap to retry';
+  clearTimeout(el._hide);
+  if (state === 'ok') el._hide = setTimeout(() => el.classList.remove('visible'), 6000);
 }
 
 // ── SESSION SUMMARY SHARE (Build 4) ─────────────────────────
@@ -4803,6 +4933,7 @@ async function saveSession() {
   const payload = JSON.stringify(sessionState);
   // Fast synchronous crash-safe backup to localStorage
   try { localStorage.setItem(`workout-crash-${dateKey}`, payload); } catch(e) {}
+  scheduleCloudSync(); // FEAT-32: push to Supabase after a quiet moment (debounced)
   // Async durable save to window.storage
   try {
     await window.storage.set(`session-${dateKey}`, payload);
@@ -5641,6 +5772,7 @@ function renderRecoveryDay(dayKey) {
 
   // Notes + Save
   const savedNotes = (sessionState['__notes__'] || {}).notes || '';
+  setCloudCtx({ kind: 'workout', type: 'recovery', dayKey }); // FEAT-32
   html += `<div class="notes-section">
     <div class="notes-label">Session Notes</div>
     <textarea class="notes-input" id="sessionNotes" placeholder="How did it feel? Pain changes? Shift corrected?" oninput="saveNotes(this.value)">${savedNotes}</textarea>
@@ -5710,6 +5842,7 @@ function renderVacationDay() {
 
   // Save button for vacation day
   const savedNotes = (sessionState['__notes__'] || {}).notes || '';
+  setCloudCtx({ kind: 'workout', type: 'rest', dayKey: 'vacation' }); // FEAT-32
   html += `
   <div class="notes-section" style="padding:0 13px">
     <div class="notes-label">Session Notes</div>
@@ -5789,6 +5922,7 @@ const SPRINT_PHASES = {
 
 function renderSprintDay(dayKey, content) {
   sprintState = { running: false, phase: 'idle', round: 0, totalRounds: 6, elapsed: 0, phaseDuration: 0, interval: null, hrAvg: '', hrMax: '' };
+  setCloudCtx({ kind: 'sprint', dayKey }); // FEAT-32
   const watch = sessionState['__watch__'] || {};
 
   const tipsHtml = content.tips.slice(2).map(t =>
@@ -5963,6 +6097,7 @@ function renderAlternativeActivity(activityId, fromGroupSwap = false) {
 
   // Save and reset buttons
   const savedNotes = (sessionState['__notes__'] || {}).notes || '';
+  setCloudCtx({ kind: 'workout', type: 'rest', dayKey: activityId }); // FEAT-32
   html += `
   <div class="notes-section" style="padding:0 13px">
     <div class="notes-label">Session Notes</div>
@@ -6040,6 +6175,7 @@ function advanceSprintPhase() {
     sprintState.round = 1;
     sprintState.phaseDuration = SPRINT_PHASES.sprint.secs;
     vibrateDevice([200, 100, 200]);
+    scheduleCloudSync(); // FEAT-32: first sprint round started — the session now exists in the cloud
   } else if (sprintState.phase === 'sprint') {
     if (sprintState.round >= sprintState.totalRounds) {
       sprintState.round++; // BUG-5 FIX: Increment round so last bubble registers as done
@@ -6119,6 +6255,7 @@ function completeSprint() {
   if (hrCard) hrCard.style.display = 'block';
   buildRoundDots();
   vibrateDevice([300, 100, 300, 100, 300]);
+  scheduleCloudSync(); // FEAT-32: all rounds done — final "session complete" row, no tap needed
 }
 
 function resetSprint() {
