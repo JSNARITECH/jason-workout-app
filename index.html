@@ -809,7 +809,7 @@ html,body{background:var(--black);color:var(--white);font-family:'DM Sans',sans-
 // ============================================================
 // APP VERSION — update this on every release
 // ============================================================
-const APP_VERSION = 'v12.8.4';
+const APP_VERSION = 'v12.9';
 // v12.8.1: if a home-screen / cached copy is older than what Vercel is serving, reload once
 (async function checkForNewerBuild() {
   try {
@@ -3823,7 +3823,23 @@ function clearSwap(exId) {
   if (swapOverrides[exId]) delete swapOverrides[exId][sessionLocation];
 }
 
+// FEAT-30: names of every exercise ever logged (Supabase + local history), normalized
+let _loggedNames = null;
+const normExName = n => String(n || '').replace(/\s*\[(HG|LT)\]\s*$/i, '').trim().toLowerCase();
+async function loadLoggedNames() {
+  const set = new Set();
+  try { historyStore.forEach(h => (h.exercises || []).forEach(e => set.add(normExName(e.name)))); } catch(e) {}
+  try {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/workouts?select=exercises&limit=1000`,
+      { headers: { apikey: SUPABASE_ANON, Authorization: `Bearer ${SUPABASE_ANON}` } });
+    if (r.ok) (await r.json()).forEach(w => (Array.isArray(w.exercises) ? w.exercises : []).forEach(e => set.add(normExName(e.name))));
+  } catch(e) {}
+  _loggedNames = set;
+  return set;
+}
+
 function showSwapSheet(exId, muscle, type, originalName) {
+  if (!_loggedNames) loadLoggedNames().then(() => { if (_swapTarget && _swapTarget.exId === exId) showSwapSheet(exId, muscle, type, originalName); });
   _swapTarget = { exId, muscle, type, originalName };
   const overlay = document.getElementById('swapOverlay');
   const opts = document.getElementById('swapOptionsList');
@@ -3847,7 +3863,16 @@ function showSwapSheet(exId, muscle, type, originalName) {
     const groups = {};
     alts.forEach(e => { (groups[e.equip] = groups[e.equip] || []).push(e); });
     const equipOrder = ['machine','smith','cable','free'];
-    opts.innerHTML = equipOrder.filter(eq => groups[eq]).map(eq => {
+    // FEAT-30: exercises never logged before get a "NEW" section at the top
+    const fresh = _loggedNames ? alts.filter(e => !_loggedNames.has(normExName(e.name))) : [];
+    const freshHtml = fresh.length ? `<div class="swap-equip-group"><div class="swap-equip-label">✨ Never tried</div>${fresh.map(alt => {
+      const safeN = alt.name.replace(/'/g,"\\'");
+      return `<div class="swap-option" onclick="applySwap('${exId}','${safeN}','${type}')">
+          <span class="swap-option-name">${alt.name}</span>
+          <span class="swap-option-tag" style="color:var(--gold)">NEW · ${alt.tier}</span>
+        </div>`;
+    }).join('')}</div>` : '';
+    opts.innerHTML = freshHtml + equipOrder.filter(eq => groups[eq]).map(eq => {
       const label = equipLabel[eq] || eq;
       const rows = groups[eq].map(alt => {
         const safeN = alt.name.replace(/'/g,"\\'");
