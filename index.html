@@ -815,7 +815,7 @@ html,body{background:var(--black);color:var(--white);font-family:'DM Sans',sans-
 // ============================================================
 // APP VERSION — update this on every release
 // ============================================================
-const APP_VERSION = 'v12.8.5';
+const APP_VERSION = 'v12.8.6';
 // v12.8.1: if a home-screen / cached copy is older than what Vercel is serving, reload once
 (async function checkForNewerBuild() {
   try {
@@ -2047,7 +2047,7 @@ async function loadAll() {
 
   // Load exercise notes from last 4 weeks (location-scoped)
   try {
-    const since = new Date(Date.now() - 28 * 86400000).toISOString().split('T')[0];
+    const since = localDateStr(new Date(Date.now() - 28 * 86400000));
     const locValue = sessionLocation === 'HG' ? 'Home Gym' : 'Lifetime Fitness';
     const nRes = await fetch(
       `${SUPABASE_URL}/rest/v1/exercise_notes?note_date=gte.${since}&location=eq.${encodeURIComponent(locValue)}&select=exercise_id,note_date,note&order=note_date.desc`,
@@ -2147,9 +2147,9 @@ async function loadAll() {
 // ============================================================
 // FEAT-11: ACCOUNTABILITY DASHBOARD — streaks that surface drift before the scale does
 // ============================================================
-function dateOffset(dateStr, n) { const d = new Date(dateStr + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); }
+function dateOffset(dateStr, n) { const d = new Date(dateStr + 'T12:00:00'); d.setDate(d.getDate() + n); return localDateStr(d); }
 function daysBetween(a, b) { return Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000); }
-function weekStartOf(dateStr) { const d = new Date(dateStr + 'T12:00:00'); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.toISOString().slice(0, 10); }
+function weekStartOf(dateStr) { const d = new Date(dateStr + 'T12:00:00'); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return localDateStr(d); }
 
 function habitFor(date) { return dailyHabits[date] || {}; }
 function persistHabitsLocal() { try { localStorage.setItem('daily-habits', JSON.stringify(dailyHabits)); } catch(e) {} }
@@ -3082,10 +3082,16 @@ function buildUI() {
   if (badge) badge.textContent = `Jason's Workout App ${APP_VERSION}`;
 }
 
+// Local calendar date (YYYY-MM-DD). toISOString() is UTC, so after ~7pm ET it returned TOMORROW —
+// evening sessions were stamped with the next day's date. Always format dates through this.
+function localDateStr(d) {
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
 function getDateStr(offset = 0) {
   const d = new Date();
   d.setDate(d.getDate() + offset);
-  return d.toISOString().split('T')[0];
+  return localDateStr(d);
 }
 
 function getDayNum(idx) {
@@ -3103,7 +3109,7 @@ function getDayDate(idx) {
   const diff = idx - todayIdx;
   const d = new Date();
   d.setDate(d.getDate() + diff);
-  return d.toISOString().split('T')[0];
+  return localDateStr(d);
 }
 
 function buildDayPills() {

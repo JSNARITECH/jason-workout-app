@@ -1,5 +1,9 @@
 # Workout App Changelog
 
+## v12.8.6 — 2026-12-09
+### Fixed
+- **Evening sessions were saved under tomorrow's date.** `getDateStr()`, `getDayDate()` and the 28-day history lookback used UTC (`toISOString`), so anything logged after ~7pm ET (e.g. Wednesday evening classes) landed on the next day's row. They now use the local calendar date.
+
 ## v12.8.5 — 2026-12-09
 ### Added — FEAT-32: cloud autosave
 - **Sessions now sync to Supabase on their own.** A few seconds after any change (set done, weight, note, watch HR, first sprint round, sprint finished) the session is pushed to the `workouts` table — forgetting to tap SAVE no longer leaves the cloud row missing. A small ☁ pill shows Syncing / Saved / "Not synced — tap to retry"; failed syncs retry on reconnect and when you come back to the app, and leaving the app flushes any pending change.
