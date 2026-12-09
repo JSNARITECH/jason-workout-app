@@ -809,7 +809,7 @@ html,body{background:var(--black);color:var(--white);font-family:'DM Sans',sans-
 // ============================================================
 // APP VERSION — update this on every release
 // ============================================================
-const APP_VERSION = 'v12.8.1';
+const APP_VERSION = 'v12.8.4';
 // v12.8.1: if a home-screen / cached copy is older than what Vercel is serving, reload once
 (async function checkForNewerBuild() {
   try {
@@ -901,6 +901,7 @@ const ROTATION_POOLS = {
     { name:'Smith Machine Squat',        tier:'A',  equip:'smith'   },
     { name:'Bulgarian Split Squat',      tier:'S',  equip:'free'    },
     { name:'Barbell Squat',              tier:'S',  equip:'free'    },
+    { name:'Smith Zercher Squat',        tier:'A',  equip:'smith'   },
     { name:'Belt Squat',                tier:'A',  equip:'free'    },
   ],
   hams: [
@@ -1092,6 +1093,56 @@ const WORKOUTS = {
       ]}
     ]
   },
+  // v12.8.4: Sunday at Home Gym — after-40 leg day (power → one leg → hips → isolation).
+  // Tuesday and Lifetime keep the regular `legs` preset. Shared lifts keep their ids so PRs and notes carry over.
+  legs_sun_home:{
+    title:'SUNDAY HOME LEGS', emoji:'🦵',
+    chips:['Power · Single Leg · Hips · Isolation','Back + knee friendly'],
+    sections:[
+      { label:'Power', exercises:[
+        { id:'l-zercher', name:'Zercher Squat', muscle:'quads', restWork:120, warnSpinal:true,
+          sets:[{wt:45,reps:'4'},{wt:45,reps:'4'},{wt:45,reps:'4'},{wt:45,reps:'4'}],
+          chips:{sets:'4 Sets',reps:'4 fast reps',tag:'Power'},
+          cue:'Warm up first: 5 min incline walk, hip flexor stretch, 10 bodyweight box squats. Bar in the crooks of the elbows, starting just above knee height on pins — never off the floor. Fast on the way up, nowhere near failure. No rack: swap to Smith Zercher.' }
+      ]},
+      { label:'Single Leg', exercises:[
+        { id:'l-stepup', name:'Deficit Step-Up', muscle:'quads', restWork:90,
+          sets:[{wt:0,reps:'6-8 / leg'},{wt:0,reps:'6-8 / leg'}],
+          chips:{sets:'2 Sets',reps:'6-8 per leg'},
+          cue:'16-inch box. Start on top, chest forward, hips back as the other foot reaches down, front shin fairly upright. Push off the floor foot as needed. Knee complains: raise the landing spot.' },
+        { id:'l-cossack', name:'Cossack Squat to Box', muscle:'glutes', restWork:75,
+          sets:[{wt:20,reps:'6-8 / side'},{wt:20,reps:'6-8 / side'}],
+          chips:{sets:'2 Sets',reps:'6-8 per side'},
+          cue:'Dumbbell in front, sit back to one side onto the box, let the weight reach forward, rock up. Stop if a kneecap complains.' }
+      ]},
+      { label:'Hips + Hamstrings', exercises:[
+        { id:'l-backext', name:'45° Back Extension', muscle:'glutes', restWork:90, warnSpinal:true,
+          sets:[{wt:0,reps:'8'},{wt:0,reps:'8'},{wt:0,reps:'8'}],
+          chips:{sets:'3 Sets',reps:'8 reps'},
+          cue:'Drive through the balls of the feet, squeeze the glutes, stop at a straight line — no arching. Both legs first; later alternate sides, then add a dumbbell.' },
+        { id:'l-seated-curl', name:'Seated Leg Curl', muscle:'hams', restWork:90,
+          sets:[{wt:154,reps:'6-8'},{wt:154,reps:'6-8'}],
+          chips:{sets:'2 Sets',reps:'6-8 reps'},
+          cue:'Slow on the way down. No hip rise.' }
+      ]},
+      { label:'Calves + Finisher', exercises:[
+        { id:'l-lp-calf', name:'Leg Press Calf Press', muscle:'calves', restWork:60,
+          sets:[{wt:110,reps:'10-12'},{wt:110,reps:'10-12'}],
+          chips:{sets:'2 Sets',reps:'10-12 reps',tag:'Test load'},
+          cue:'Balls of the feet on the sled edge, deep stretch, 2-sec squeeze. Adjust the weight on the first set.' },
+        { id:'l-abduct', name:'Hip Abduction Machine', muscle:'glutes', restWork:75,
+          sets:[{wt:110,reps:'20',note:'Burnout'}],
+          chips:{sets:'Finisher',reps:'20 rest-pause',tag:'Finisher'},
+          cue:'Lean forward ~30°. 20 reps, short breaths when you need them.' }
+      ]},
+      { label:'Abs 🎯', exercises:[
+        { id:'l-hlr', name:'Hanging Leg Raise', muscle:'abs', restWork:60,
+          sets:[{wt:0,reps:'10-15'},{wt:0,reps:'10-15 → fail'}],
+          chips:{sets:'2 hard sets',reps:'10-15 reps',tag:'Abs'},
+          cue:'Curl the pelvis up, no swinging, slow down.' }
+      ]}
+    ]
+  },
   sat_mobility:{
     title:'SATURDAY DYNAMIC STRETCH', emoji:'🧘',
     chips:['Hip Mobility · Recovery · Deep Squat Position'],
@@ -1133,6 +1184,11 @@ const LIFETIME_SUBS = {
     chips:{sets:'1 warm + 2 work',reps:'8-10 reps',target:'10 + 10 → add a plate'},
     cue:'Zero spinal load. Depth only as far as the knee is pain-free. Knees track over toes, drive through the whole foot.' }
 };
+// Which preset list a workout type uses for the day being viewed
+function presetFor(type) {
+  if (type === 'legs' && sessionLocation === 'HG' && WEEK[currentDayIdx]?.key === 'sun') return WORKOUTS.legs_sun_home;
+  return WORKOUTS[type];
+}
 function getExForLocation(ex) {
   if (sessionLocation === 'HG' && HOME_GYM_SUBS[ex.id]) return HOME_GYM_SUBS[ex.id];
   if (sessionLocation === 'LT' && LIFETIME_SUBS[ex.id]) return LIFETIME_SUBS[ex.id];
@@ -2892,7 +2948,7 @@ function isPickedExercise(exId) { return (todayPlan().added || []).some(e => e.i
 
 // Session sections for a preset day: preset minus removals, plus picks; a custom order collapses to one list
 function getSessionSections(type) {
-  const workout = WORKOUTS[type];
+  const workout = presetFor(type);
   if (!workout) return [];
   const plan = todayPlan();
   const removed = new Set(plan.removed || []);
@@ -2957,7 +3013,7 @@ function addSessionEx(name, muscle, type) {
   const ex = makePickedExercise(name, muscle, poolEntry);
   if (getSessionExercises(type).some(e => e.id === ex.id)) { closePickSheet(); showToast("Already in today's session"); return; }
   plan.removed = (plan.removed || []).filter(id => id !== ex.id); // re-adding a removed preset just restores it
-  const presetOfToday = WORKOUTS[type].sections.some(s => s.exercises.some(e => e.id === ex.id));
+  const presetOfToday = presetFor(type).sections.some(s => s.exercises.some(e => e.id === ex.id));
   if (!presetOfToday && !(plan.added || []).some(e => e.id === ex.id)) (plan.added = plan.added || []).push(ex);
   if ((plan.order || []).length) plan.order.push(ex.id);
   persistSessionPlan();
@@ -3152,7 +3208,7 @@ function renderWorkoutBody() {
 
   if (effectiveType === 'rest') { renderRestDay(day.key); return; }
 
-  const workout = WORKOUTS[effectiveType];
+  const workout = presetFor(effectiveType);
   if (!workout) { scroll.innerHTML = '<div class="empty-state">No workout data for this day.</div>'; return; }
 
   const sessionSections = getSessionSections(effectiveType);
@@ -4033,6 +4089,9 @@ function getHRZoneClass(bpm) {
 }
 
 function getExById(id) {
+  // The list on screen wins, so shared ids resolve to today's set scheme
+  const onScreen = (presetFor('legs').sections || []).flatMap(s => s.exercises).find(e => e.id === id);
+  if (onScreen && presetFor('legs') === WORKOUTS.legs_sun_home) return onScreen;
   for (const t in WORKOUTS) {
     for (const s of WORKOUTS[t].sections) {
       const ex = s.exercises.find(e => e.id === id);
@@ -4375,7 +4434,7 @@ async function saveWorkout(type, dayKey) {
       workout = { title: 'REST DAY', emoji: '⏸️', sections: [] };
     }
   } else {
-    workout = WORKOUTS[type];
+    workout = presetFor(type);
   }
 
   if (!workout) return;
@@ -4575,7 +4634,7 @@ function generateSessionSummary(type) {
   const day = WEEK[currentDayIdx];
   const workout = (type === 'recovery' && day && RECOVERY_WORKOUTS[day.key])
     ? RECOVERY_WORKOUTS[day.key]
-    : WORKOUTS[type];
+    : presetFor(type);
   if (!workout) return '';
   const watch = sessionState['__watch__'] || {};
   const date  = new Date().toLocaleDateString('en-US', { weekday:'long', month:'short', day:'numeric', year:'numeric' });
