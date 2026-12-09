@@ -1,5 +1,10 @@
 # Workout App Changelog
 
+## v12.8.4 — 2026-12-08
+### Added
+- **Sunday home leg day (after 40)** — on Sunday with Home Gym selected: Zercher Squat 4×4, Deficit Step-Up, Cossack Squat to Box, 45° Back Extension, Seated Leg Curl, Leg Press Calf Press, Hip Abduction finisher, Hanging Leg Raise. Tuesday and Lifetime leg days are unchanged.
+- Smith Zercher Squat in the quad swap pool.
+
 ## Macro tracker v1.1 — 2026-11-25
 ### Changed — new macro targets, now config-driven
 - **Training days:** 2,150–2,350 kcal · protein 225g · net carbs <30g · fat ~135g. **Rest days:** 1,950–2,150 kcal · protein 225g · net carbs <30g · fat ~115g.
