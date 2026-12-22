@@ -404,7 +404,7 @@ html,body{background:var(--black);color:var(--white);font-family:'DM Sans',sans-
 .prog-ex-btn.active{border-color:var(--accent);color:var(--accent);background:var(--accent-dim);}
 /* Volume bars */
 .vol-bars{display:flex;align-items:flex-end;gap:4px;height:80px;margin-top:6px;}
-.vol-bar-wrap{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;}
+.vol-bar-wrap{flex:1;height:100%;justify-content:flex-end;display:flex;flex-direction:column;align-items:center;gap:3px;}
 .vol-bar{width:100%;border-radius:4px 4px 0 0;background:var(--accent-dim);border:1px solid var(--accent);transition:height 0.4s;}
 .vol-bar.current-week{background:rgba(232,255,71,0.3);border-color:var(--accent);}
 .vol-bar-label{font-size:8px;color:var(--dim2);letter-spacing:0.5px;text-align:center;white-space:nowrap;}
@@ -5532,7 +5532,7 @@ function buildSparkline(ex) {
     </div>
     <div style="text-align:right;">
       <div style="font-size:18px;font-weight:700;font-family:'Bebas Neue',sans-serif;color:${pctColor}">${ex.is_plateaued ? '⚠️ PLATEAU' : pctLabel}</div>
-      <div style="font-size:10px;color:var(--dim2);">${ex.sessions} sessions tracked</div>
+      <div style="font-size:10px;color:var(--dim2);">${ex.history.length} sessions tracked</div>
     </div>
   </div>
   <div class="spark-wrap">

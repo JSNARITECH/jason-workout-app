@@ -4,6 +4,7 @@
 ### Fixed
 - **GAINS tab crashed with "Cannot read properties of undefined (reading 'length')".** The `workout-insights` function returns `data_points[].maxWeight`; the page now converts that into the `history` / `pct_change` shape its charts read.
 - **Cloud PR sync skipped every app-saved workout.** Saved exercise names carry `[HG]`/`[LT]`; the tag is now stripped before matching names to PRs.
+- GAINS: weekly volume bars now have height, and the session count no longer reads "undefined".
 
 ## v12.8.6 — 2026-12-09
 ### Fixed
