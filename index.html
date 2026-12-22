@@ -815,7 +815,7 @@ html,body{background:var(--black);color:var(--white);font-family:'DM Sans',sans-
 // ============================================================
 // APP VERSION — update this on every release
 // ============================================================
-const APP_VERSION = 'v12.8.6';
+const APP_VERSION = 'v12.8.7';
 // v12.8.1: if a home-screen / cached copy is older than what Vercel is serving, reload once
 (async function checkForNewerBuild() {
   try {
@@ -4194,7 +4194,8 @@ async function syncPRsFromSupabase(workoutType) {
     for (const row of rows) {
       const exList = Array.isArray(row.exercises) ? row.exercises : [];
       for (const ex of exList) {
-        const name = (ex.name || '').toLowerCase();
+        // Saved names carry the gym tag ("Barbell Bench Press [HG]") — strip it before matching
+        const name = (ex.name || '').replace(/\s*\[(HG|LT)\]$/, '').toLowerCase();
         if (!name) continue;
         for (const set of (ex.sets || [])) {
           const w = parseFloat(set.weight);
@@ -5371,6 +5372,14 @@ function buildProgressUI(data) {
 
   const charts = data.charts || {};
   const exProgress = charts.exercise_progress || [];
+  // workout-insights sends data_points[{date,maxWeight}]; the charts below read history[{date,weight}] + pct_change
+  exProgress.forEach(ex => {
+    ex.history = ex.history || (ex.data_points || []).map(p => ({ date: p.date, weight: p.maxWeight }));
+    if (ex.pct_change == null) {
+      const first = ex.history[0]?.weight, last = ex.history[ex.history.length - 1]?.weight;
+      ex.pct_change = first > 0 ? Math.round(((last - first) / first) * 1000) / 10 : 0;
+    }
+  });
   const weeklyVol = charts.weekly_volume || [];
   const bwTrend = charts.body_weight_trend || [];
   const latestBW = charts.latest_body_weight;

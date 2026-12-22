@@ -1,5 +1,10 @@
 # Workout App Changelog
 
+## v12.8.7 — 2026-12-22
+### Fixed
+- **GAINS tab crashed with "Cannot read properties of undefined (reading 'length')".** The `workout-insights` function returns `data_points[].maxWeight`; the page now converts that into the `history` / `pct_change` shape its charts read.
+- **Cloud PR sync skipped every app-saved workout.** Saved exercise names carry `[HG]`/`[LT]`; the tag is now stripped before matching names to PRs.
+
 ## v12.8.6 — 2026-12-09
 ### Fixed
 - **Evening sessions were saved under tomorrow's date.** `getDateStr()`, `getDayDate()` and the 28-day history lookback used UTC (`toISOString`), so anything logged after ~7pm ET (e.g. Wednesday evening classes) landed on the next day's row. They now use the local calendar date.
