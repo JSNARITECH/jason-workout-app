@@ -1,6 +1,14 @@
 # Workout App Changelog
 
-## v12.9 — 2026-11-18
+## v12.9 — 2026-12-23
+Combines the finished-but-unmerged branches into one release.
+### Also in this release
+- **FEAT-19** — a Galaxy Watch duration (scan, import or typed) replaces the app timer in saves, autosave and exports; without one, a timer over 3 hours is dropped instead of saved.
+- **FEAT-24** — PR and last-session reference above every set table, re-checked as the weight changes.
+- **FEAT-25** — Cable Bicep Curl + Tricep Rope Pushdown render as one superset block with a transition timer.
+- **FEAT-27** — exports include the gym location.
+- **FEAT-28** — Combined / Per side (×2) entry on the cable curls; stored weight is always combined.
+- **FEAT-30** — the swap sheet lists never-logged exercises for the same muscle first.
 ### Fixed
 - **Sprint timer racing** — any re-render of the TODAY view during a sprint (tapping a habit chip or the kettlebell card, switching tabs) reset the timer without stopping its 1-second ticker. The orphaned ticker kept advancing the clock, and every START added another, so the clock ran at 2×, 3×, 4×… speed. The sprint view now stops the old ticker before re-rendering, keeps an in-progress session running instead of silently resetting it, and START can never stack a second ticker.
 - **BUG-EXSWITCH-HLR** — the ⟳ Swap button never appeared on ab exercises (no `abs` rotation pool), so a cable crunch couldn't be switched to hanging leg raises and exports logged the wrong move. Added an `abs` pool (Hanging Leg/Knee Raise, Reverse Crunch, Cable Crunch, Ab Wheel).

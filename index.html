@@ -4648,6 +4648,22 @@ function getSessionDuration() {
   return `${m}:${s.toString().padStart(2,'0')}`;
 }
 
+// FEAT-19: the app timer starts on render and balloons if the app is left open, so the Galaxy
+// Watch duration (screenshot scan / import / typed) wins; the timer is only trusted up to 3 hours.
+function getWatchMinutes() { return parseInt((sessionState['__watch__'] || {}).duration) || null; }
+function getBestDurationMinutes() {
+  const watch = getWatchMinutes();
+  if (watch) return watch;
+  if (!sessionStart) return null;
+  const timer = Math.floor((Date.now() - sessionStart) / 60000);
+  return timer <= 180 ? timer : null;
+}
+function getDurationLabel() {
+  const watch = getWatchMinutes();
+  if (watch) return `${watch}m (watch)`;
+  return getBestDurationMinutes() === null ? '' : getSessionDuration();
+}
+
 // ============================================================
 // PROGRESS
 // ============================================================
@@ -4742,7 +4758,7 @@ async function saveWorkout(type, dayKey) {
     exercises, newPRs,
     notes: (sessionState['__notes__']||{}).notes || '',
     watch: { avgHr: watch.avgHr||null, maxHr: watch.maxHr||null, calories: watch.calories||null, duration: watch.duration||null, zones: watch.zones||null, peakTiming: watch.peakTiming||null, pattern: watch.pattern||null },
-    duration: getSessionDuration(),
+    duration: getDurationLabel(),
     savedAt: new Date().toISOString()
   };
 
@@ -4816,7 +4832,7 @@ async function saveSprintWorkout(dayKey) {
       peakTiming: null,
       pattern: null
     },
-    duration: getSessionDuration(),
+    duration: getDurationLabel(),
     savedAt: new Date().toISOString()
   };
 
@@ -4891,7 +4907,7 @@ function buildCloudPayload(force) {
   const payload = {
     workout_date: getDateStr(),
     location: sessionLocation === 'HG' ? 'Home Gym' : 'Lifetime Fitness',
-    duration_minutes: sessionStart ? Math.floor((Date.now() - sessionStart) / 60000) : null
+    duration_minutes: getBestDurationMinutes()
   };
 
   if (ctx.kind === 'sprint') {
@@ -4948,7 +4964,7 @@ async function cloudSyncOnce({ force = false, keepalive = false } = {}) {
   if (!payload) return false;
 
   const { duration_minutes, ...stable } = payload;   // duration ticks every minute; don't re-send for that alone
-  const sig = JSON.stringify(stable);
+  const sig = JSON.stringify({ ...stable, watch_minutes: getWatchMinutes() });
   if (!force && sig === cloudSyncLastSig) return true;
 
   setCloudPill('syncing');
@@ -5026,7 +5042,7 @@ function generateSessionSummary(type) {
   if (!workout) return '';
   const watch = sessionState['__watch__'] || {};
   const date  = new Date().toLocaleDateString('en-US', { weekday:'long', month:'short', day:'numeric', year:'numeric' });
-  const dur   = getSessionDuration ? getSessionDuration() : '';
+  const dur   = getDurationLabel();
 
   let lines = [];
   lines.push(`${type === 'recovery' ? '🦴 RECOVERY SESSION' : '🏋🏾 WORKOUT COMPLETE'} — ${APP_VERSION}`);
@@ -5086,7 +5102,7 @@ function shareSprintToClaude() {
   const hrMax = document.getElementById('spHrMax')?.value || '';
   const notes = document.getElementById('sprintNotes')?.value || '';
   const date = new Date().toLocaleDateString('en-US', { weekday:'long', month:'short', day:'numeric', year:'numeric' });
-  const dur = getSessionDuration ? getSessionDuration() : '';
+  const dur = getDurationLabel();
 
   let lines = [];
   lines.push(`⚡ SPRINT SESSION — ${APP_VERSION}`);
@@ -5115,7 +5131,7 @@ function shareActivityToClaude(activityId) {
   const watch = sessionState['__watch__'] || {};
   const notes = (document.getElementById('sessionNotes')?.value) || (sessionState['__notes__'] || {}).notes || '';
   const date = new Date().toLocaleDateString('en-US', { weekday:'long', month:'short', day:'numeric', year:'numeric' });
-  const dur = getSessionDuration ? getSessionDuration() : '';
+  const dur = getDurationLabel();
 
   let lines = [];
   lines.push(`${activity.emoji} ${activity.title.toUpperCase()} — ${APP_VERSION}`);
