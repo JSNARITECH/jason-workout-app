@@ -1,5 +1,9 @@
 # Workout App Changelog
 
+## v12.9.1 — 2026-12-24
+### Fixed
+- **FEAT-26** — a swapped exercise (e.g. Seated → Lying Leg Curl) now gets its PR from its own history instead of the original exercise's. Lying Leg Curl at Lifetime ignores sets logged before the 11/25 reset. Swapping or switching gyms re-pulls PRs, and one gym's PRs no longer carry into the other.
+
 ## v12.9 — 2026-12-23
 Combines the finished-but-unmerged branches into one release.
 ### Also in this release

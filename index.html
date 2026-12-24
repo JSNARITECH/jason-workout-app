@@ -825,7 +825,7 @@ html,body{background:var(--black);color:var(--white);font-family:'DM Sans',sans-
 // ============================================================
 // APP VERSION — update this on every release
 // ============================================================
-const APP_VERSION = 'v12.9';
+const APP_VERSION = 'v12.9.1';
 // v12.8.1: if a home-screen / cached copy is older than what Vercel is serving, reload once
 (async function checkForNewerBuild() {
   try {
@@ -4016,10 +4016,17 @@ function resetDayType() {
 function setSessionLocation(loc) {
   sessionLocation = loc;
   try { localStorage.setItem('session-location', loc); } catch(e) {}
-  // Bust PR sync cache so next render re-fetches for the correct location
-  Object.keys(prSyncCache).forEach(k => delete prSyncCache[k]);
+  prStore = {}; // PRs are per gym — never carry one location's numbers into the other
   showToast(`📍 ${loc === 'HG' ? 'Home Gym [HG]' : 'Lifetime Fitness [LT]'}`);
   renderWorkoutView();
+  refreshPRs();
+}
+
+// Re-pull cloud PRs for the day on screen, then redraw
+async function refreshPRs() {
+  Object.keys(prSyncCache).forEach(k => delete prSyncCache[k]);
+  await syncPRsFromSupabase(scheduledType(currentDayIdx));
+  if (currentView === 'workout') renderWorkoutView();
 }
 
 function swapExercise(exId, newName, type) {
@@ -4121,6 +4128,7 @@ async function applySwap(exId, newName, type) {
   closeSwapSheet();
   showToast(`⟳ Swapped → ${newName}`);
   renderWorkoutView();
+  refreshPRs();
 }
 
 async function undoSwap() {
@@ -4130,6 +4138,7 @@ async function undoSwap() {
   closeSwapSheet();
   showToast('↩ Restored original');
   renderWorkoutView();
+  refreshPRs();
 }
 
 function closeSwapSheet(e) {
@@ -4398,6 +4407,9 @@ function buildExNameToIdMap() {
   return map;
 }
 
+// FEAT-26: PR baselines reset by Jason — sets logged before the date don't count toward that lift's PR
+const PR_BASELINES = { LT: { 'lying leg curl': '2026-11-25' } };
+
 // Fetch up to 30 recent workouts of the given type from Supabase and update prStore
 // with any weights higher than what's stored locally. Results are cached for PR_SYNC_TTL.
 async function syncPRsFromSupabase(workoutType) {
@@ -4406,7 +4418,8 @@ async function syncPRsFromSupabase(workoutType) {
   if (cached && (Date.now() - cached) < PR_SYNC_TTL) return;
 
   try {
-    const locKey = sessionLocation === 'HG' ? 'home' : 'lifetime';
+    const loc = sessionLocation;
+    const locKey = loc === 'HG' ? 'home' : 'lifetime';
     const url = `${SUPABASE_URL}/rest/v1/workouts`
       + `?workout_type=eq.${encodeURIComponent(workoutType)}`
       + `&location=ilike.${encodeURIComponent('%' + locKey + '%')}`
@@ -4418,6 +4431,7 @@ async function syncPRsFromSupabase(workoutType) {
     if (!res.ok) return; // fall back to local silently
 
     const rows = await res.json();
+    if (loc !== sessionLocation) return; // gym switched mid-fetch — these PRs belong to the other one
     if (!Array.isArray(rows) || rows.length === 0) {
       prSyncCache[workoutType] = Date.now();
       return;
@@ -4432,6 +4446,8 @@ async function syncPRsFromSupabase(workoutType) {
         // Saved names carry the gym tag ("Barbell Bench Press [HG]") — strip it before matching
         const name = (ex.name || '').replace(/\s*\[(HG|LT)\]$/, '').toLowerCase();
         if (!name) continue;
+        const since = PR_BASELINES[loc]?.[name];
+        if (since && row.workout_date < since) continue;
         for (const set of (ex.sets || [])) {
           const w = parseFloat(set.weight);
           if (!isNaN(w) && w > 0) {
@@ -4443,15 +4459,20 @@ async function syncPRsFromSupabase(workoutType) {
 
     // Merge into prStore — only upgrade, never downgrade a local PR
     let updated = false;
-    for (const [name, maxW] of Object.entries(maxByName)) {
-      const exId = nameToId[name];
-      if (!exId) continue;
-      const prKey = getPRKey(exId);
+    const upgrade = (prKey, maxW) => {
+      if (!maxW) return;
       const local = prStore[prKey];
       if (!local || maxW > parseFloat(local.weight)) {
         prStore[prKey] = { weight: maxW, date: rows[0]?.workout_date || getDateStr(), source: 'supabase' };
         updated = true;
       }
+    };
+    // Unswapped slots match their own names; a swapped slot only ever takes the swapped exercise's history
+    for (const [name, exId] of Object.entries(nameToId)) {
+      if (!getSwap(exId)) upgrade(exId, maxByName[name]);
+    }
+    for (const exId of Object.keys(swapOverrides)) {
+      if (getSwap(exId)) upgrade(getPRKey(exId), maxByName[getSwap(exId).toLowerCase()]);
     }
 
     if (updated) {
