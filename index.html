@@ -825,7 +825,7 @@ html,body{background:var(--black);color:var(--white);font-family:'DM Sans',sans-
 // ============================================================
 // APP VERSION — update this on every release
 // ============================================================
-const APP_VERSION = 'v12.9.1';
+const APP_VERSION = 'v12.9.2';
 // v12.8.1: if a home-screen / cached copy is older than what Vercel is serving, reload once
 (async function checkForNewerBuild() {
   try {
@@ -3372,7 +3372,7 @@ function renderWorkoutBody() {
       const ex = getExForLocation(exRaw);
       const state = sessionState[ex.id] || {};
       const isDone = state.done || false;
-      const savedWeights = state.weights || ex.sets.map(s => s.wt);
+      const savedWeights = slotWeights(ex);
       const hasPRThisSession = checkIfPR(ex.id, savedWeights);
       // FEAT-25: adjacent exercises sharing a `superset` id render as one block
       const ss = exRaw.superset || null;
@@ -3488,7 +3488,7 @@ function buildExCard(ex, isDone, savedWeights, hasPR, type) {
   }
   if (ex.burnout) detail += `<div class="burnout-badge">🔥 Burnout: ${ex.burnout}</div>`;
 
-  detail += `<div class="pr-ref" id="prref-${ex.id}">${prRefInner(ex.id, ex.name, savedWeights.length ? savedWeights : ex.sets.map(x => x.wt))}</div>`;
+  detail += `<div class="pr-ref" id="prref-${ex.id}">${prRefInner(ex.id, ex.name, savedWeights)}</div>`;
   const bilateral = BILATERAL_CABLE_IDS.includes(ex.id);
   const perSide = bilateral && isPerSide(ex.id);
   if (bilateral) {
@@ -3501,7 +3501,7 @@ function buildExCard(ex, isDone, savedWeights, hasPR, type) {
   detail += `<table class="set-table">
     <tr><th>Set</th><th>Weight (lbs${bilateral ? (perSide ? ', per side' : ', combined') : ''})</th><th>Target</th><th></th><th></th></tr>`;
   ex.sets.forEach((set, i) => {
-    const wStored = savedWeights[i] !== undefined ? savedWeights[i] : set.wt;
+    const wStored = savedWeights[i] !== undefined ? savedWeights[i] : (getSwap(ex.id) ? 0 : set.wt);
     const w = perSide ? (parseFloat(wStored) || 0) / 2 : wStored;
     const storedPR = prStore[getPRKey(ex.id)];
     const isSetPR = storedPR && parseFloat(wStored) > parseFloat(storedPR.weight);
@@ -3621,7 +3621,7 @@ function setPerSide(exId, on) {
   perSidePrefs[exId] = !!on;
   try { localStorage.setItem('per-side-ex', JSON.stringify(perSidePrefs)); } catch(e) {}
   const ex = getExById(exId);
-  const stored = sessionState[exId]?.weights || (ex ? ex.sets.map(s => s.wt) : []);
+  const stored = ex ? slotWeights(ex) : [];
   stored.forEach((w, i) => {
     const el = document.getElementById(`wi-${exId}-${i}`);
     if (el) el.value = on ? (parseFloat(w) || 0) / 2 : w;
@@ -4014,6 +4014,7 @@ function resetDayType() {
 }
 
 function setSessionLocation(loc) {
+  stampWeights();
   sessionLocation = loc;
   try { localStorage.setItem('session-location', loc); } catch(e) {}
   prStore = {}; // PRs are per gym — never carry one location's numbers into the other
@@ -4051,6 +4052,34 @@ function setSwap(exId, newName) {
 }
 function clearSwap(exId) {
   if (swapOverrides[exId]) delete swapOverrides[exId][sessionLocation];
+}
+
+// BUG-SWAP-PRESET-WT: typed weights belong to the exercise that was in the slot when they were
+// entered, and a swapped slot never inherits the original exercise's preset weights.
+// Swapped defaults come from that exercise's last logged session at this gym, else 0.
+function defaultWeights(ex) {
+  const swapped = getSwap(ex.id);
+  if (!swapped) return ex.sets.map(s => s.wt);
+  const full = swapped + ' [' + sessionLocation + ']';
+  for (const h of historyStore) {
+    if (h.date === getDateStr() || !h.exercises) continue;
+    const sets = h.exercises.find(x => x.name === full && x.done !== false)?.sets;
+    if (sets?.some(s => parseFloat(s.weight) > 0))
+      return ex.sets.map((_, i) => parseFloat((sets[i] || sets[sets.length - 1]).weight) || 0);
+  }
+  return ex.sets.map(() => 0);
+}
+function typedWeights(exId) {
+  const st = sessionState[exId];
+  if (!st?.weights) return null;
+  return (st.weightsFor === undefined || st.weightsFor === (getSwap(exId) || '')) ? st.weights : null;
+}
+function slotWeights(ex) { return typedWeights(ex.id) || defaultWeights(ex); }
+// Call before the exercise in a slot can change (swap, undo, gym switch)
+function stampWeights() {
+  for (const [exId, st] of Object.entries(sessionState)) {
+    if (st?.weights && st.weightsFor === undefined) st.weightsFor = getSwap(exId) || '';
+  }
 }
 
 // FEAT-30: names of every exercise ever logged (Supabase + local history), normalized
@@ -4123,6 +4152,8 @@ function showSwapSheet(exId, muscle, type, originalName) {
 }
 
 async function applySwap(exId, newName, type) {
+  stampWeights();
+  if (sessionState[exId]) sessionState[exId].setsDone = {}; // ticked sets belonged to the old exercise
   setSwap(exId, newName);
   try { await window.storage.set('swap-overrides', JSON.stringify(swapOverrides)); } catch(e){}
   closeSwapSheet();
@@ -4133,6 +4164,8 @@ async function applySwap(exId, newName, type) {
 
 async function undoSwap() {
   if (!_swapTarget) return;
+  stampWeights();
+  if (sessionState[_swapTarget.exId]) sessionState[_swapTarget.exId].setsDone = {};
   clearSwap(_swapTarget.exId);
   try { await window.storage.set('swap-overrides', JSON.stringify(swapOverrides)); } catch(e){}
   closeSwapSheet();
@@ -4210,9 +4243,10 @@ function skipExercise(exId, type) {
 function updateWeight(exId, setIdx, val) {
   if (!sessionState[exId]) sessionState[exId] = {};
   const ex = getExById(exId);
-  if (!sessionState[exId].weights) {
-    sessionState[exId].weights = ex ? ex.sets.map(s => s.wt) : [];
+  if (!typedWeights(exId)) {
+    sessionState[exId].weights = ex ? [...defaultWeights(ex)] : [];
   }
+  sessionState[exId].weightsFor = getSwap(exId) || '';
   sessionState[exId].weights[setIdx] = parseFloat(val) || 0;
   saveSession();
 }
@@ -4565,7 +4599,7 @@ function completeSet(exId, setIdx, type) {
     const nextLabel = nextSet.note || `Set ${nextSetIdx + 1}`;
     const nextReps = nextSet.reps;
     // Get the current logged weight for the next set (or fallback to default)
-    const nextWeight = sessionState[exId]?.weights?.[nextSetIdx] ?? nextSet.wt;
+    const nextWeight = slotWeights(ex)[nextSetIdx] ?? nextSet.wt;
     nextInfo = `Next: <strong>${getSwap(exId) || ex.name} — ${nextLabel}</strong>`;
     // Build next target pill
     const protocolTag = ex.hassan ? 'Hassan' : 'Straight';
@@ -4754,7 +4788,7 @@ async function saveWorkout(type, dayKey) {
   for (const section of sectionsToSave) {
     for (const ex of section.exercises) {
       const state = sessionState[ex.id] || {};
-      const weights = state.weights || ex.sets.map(s => s.wt);
+      const weights = slotWeights(ex);
       const isNewPR = await updatePRStore(ex.id, weights);
       if (isNewPR) {
         newPRs.push({ exId: ex.id, exName: ex.name, weight: Math.max(...weights) });
@@ -4766,7 +4800,7 @@ async function saveWorkout(type, dayKey) {
       exercises.push({
         name: exSaveName, muscle: ex.muscle,
         done: state.done || false,
-        sets: ex.sets.map((s, i) => ({ weight: weights[i] || s.wt, reps: s.reps }))
+        sets: ex.sets.map((s, i) => ({ weight: weights[i] || (getSwap(ex.id) ? 0 : s.wt), reps: s.reps }))
       });
     }
   }
@@ -4956,12 +4990,12 @@ function buildCloudPayload(force) {
   for (const section of sections) {
     for (const ex of section.exercises) {
       const state = sessionState[ex.id] || {};
-      const weights = state.weights || ex.sets.map(s => s.wt);
+      const weights = slotWeights(ex);
       if (state.done || Object.values(state.setsDone || {}).some(Boolean)) touched = true;
       exercises.push({
         name: (getSwap(ex.id) || ex.name) + ' [' + sessionLocation + ']', muscle: ex.muscle,
         done: state.done || false,
-        sets: ex.sets.map((s, i) => ({ weight: weights[i] || s.wt, reps: s.reps }))
+        sets: ex.sets.map((s, i) => ({ weight: weights[i] || (getSwap(ex.id) ? 0 : s.wt), reps: s.reps }))
       });
     }
   }
@@ -5076,9 +5110,9 @@ function generateSessionSummary(type) {
   summarySections.forEach(section => {
     section.exercises.forEach(ex => {
       const state   = sessionState[ex.id] || {};
-      const weights = state.weights || ex.sets.map(s => s.wt);
+      const weights = slotWeights(ex);
       const displayName = getSwap(ex.id) || ex.name;
-      const setStr  = ex.sets.map((s, i) => `${weights[i] || s.wt}×${s.reps}`).join(', ');
+      const setStr  = ex.sets.map((s, i) => `${weights[i] || (getSwap(ex.id) ? 0 : s.wt)}×${s.reps}`).join(', ');
       const done    = state.done ? '✓' : '–';
       const note    = notesStore[ex.id]?.todayNote ? ` [${notesStore[ex.id].todayNote}]` : '';
       const comb    = BILATERAL_CABLE_IDS.includes(ex.id) ? ' (combined lbs)' : '';
@@ -6071,7 +6105,7 @@ function renderRecoveryDay(dayKey) {
     section.exercises.forEach(ex => {
       const state = sessionState[ex.id] || {};
       const isDone = state.done || false;
-      const savedWeights = state.weights || ex.sets.map(s => s.wt);
+      const savedWeights = slotWeights(ex);
       const hasPR = checkIfPR(ex.id, savedWeights);
       html += buildExCard(ex, isDone, savedWeights, hasPR, 'recovery');
     });
@@ -6142,7 +6176,7 @@ function renderVacationDay() {
     html += `<div style="padding:0 13px;"><div class="sec-label">${section.label}</div></div>`;
     section.exercises.forEach(ex => {
       const isDone = sessionState[ex.id]?.done || false;
-      const savedWeights = sessionState[ex.id]?.weights || ex.sets.map(s => s.wt);
+      const savedWeights = slotWeights(ex);
       html += buildExCard(ex, isDone, savedWeights, false, 'rest');
     });
   });
@@ -6336,7 +6370,7 @@ function renderSprintDay(dayKey, content) {
       document.getElementById('mainScroll').innerHTML += `<div style="padding:0 13px;"><div class="sec-label">${section.label}</div></div>`;
       section.exercises.forEach(ex => {
         const isDone = sessionState[ex.id]?.done || false;
-        const savedWeights = sessionState[ex.id]?.weights || ex.sets.map(s => s.wt);
+        const savedWeights = slotWeights(ex);
         document.getElementById('mainScroll').innerHTML += buildExCard(ex, isDone, savedWeights, false, 'rest');
       });
     });

@@ -1,5 +1,9 @@
 # Workout App Changelog
 
+## v12.9.2 — 2026-12-25
+### Fixed
+- **BUG-SWAP-PRESET-WT** — a swapped exercise no longer shows or saves the original exercise's preset weights. It prefills from its own last session at this gym, or 0. Weights typed before a swap or gym switch stay with the exercise they were typed for.
+
 ## v12.9.1 — 2026-12-24
 ### Fixed
 - **FEAT-26** — a swapped exercise (e.g. Seated → Lying Leg Curl) now gets its PR from its own history instead of the original exercise's. Lying Leg Curl at Lifetime ignores sets logged before the 11/25 reset. Swapping or switching gyms re-pulls PRs, and one gym's PRs no longer carry into the other.
